@@ -2,25 +2,33 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff">
 <title>Interval Metronome</title>
 <style>
-  body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
-         font-family: system-ui, sans-serif; color: #111; background: #fff; }
-  .row { display: flex; gap: .6em; font-variant-numeric: tabular-nums; }
-  .now { font-size: min(16vw, 8rem); }
+  * { -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+         font-family: system-ui, sans-serif; color: #111; background: #fff; touch-action: manipulation; }
+  /* 数字エリア: タップで開始・停止 */
+  .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .row { display: flex; gap: .5em; font-variant-numeric: tabular-nums; }
+  .now { font-size: min(14vw, 22vh, 8rem); }
   .now span { opacity: .3; min-width: 1.2em; text-align: center; }
   .now span.on { opacity: 1; }
-  .next { font-size: min(7vw, 3rem); opacity: .2; margin-top: 1rem; }
+  .next { font-size: min(6.5vw, 10vh, 3rem); opacity: .2; margin-top: 1rem; }
   .next span { min-width: 1.2em; text-align: center; }
-  .ctl { position: fixed; bottom: 2.5rem; display: flex; gap: 2rem; align-items: center;
+  .ctl { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1.25rem 2rem;
+         padding: 1rem 1rem calc(2rem + env(safe-area-inset-bottom));
          font-size: .85rem; letter-spacing: .08em; color: #999; }
   .ctl label { display: flex; align-items: center; gap: .5rem; cursor: pointer; user-select: none; }
   button, input { font: inherit; color: inherit; }
 
   /* BPM: 下線だけの数値入力 */
   .ctl input[type=number] { width: 3ch; border: 0; border-bottom: 1px solid #ddd; background: none; padding: .2rem 0;
-         text-align: center; font-size: 1.1rem; color: #111; outline: none; -moz-appearance: textfield; }
+         text-align: center; font-size: 16px; color: #111; /* 16px 未満だと iOS がフォーカス時にズームする */ outline: none; -moz-appearance: textfield; }
   .ctl input[type=number]:focus { border-color: #111; }
   .ctl input::-webkit-inner-spin-button { -webkit-appearance: none; }
 
@@ -35,14 +43,18 @@
   /* Start/Stop: ピル型ボタン */
   .ctl button { border: 1px solid #111; background: #111; color: #fff; border-radius: 2rem; padding: .55rem 1.6rem;
          cursor: pointer; letter-spacing: .1em; transition: background .2s, color .2s; }
-  .ctl button:hover { background: #fff; color: #111; }
-
-  /* 鳴らす拍: 丸ボタン4つ */
-  .ctl .beats { display: flex; gap: .4rem; }
-  .ctl .beats button { width: 2rem; height: 2rem; padding: 0; border-radius: 50%; letter-spacing: 0;
+  /* 鳴らす拍: 丸ボタン4つ（指で押せる大きさ） */
+  .ctl .beats { display: flex; gap: .5rem; }
+  .ctl .beats button { width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 50%; letter-spacing: 0;
          border: 1px solid #ddd; background: #fff; color: #bbb; }
   .ctl .beats button.on { border-color: #111; background: #111; color: #fff; }
-  .ctl .beats button:hover { border-color: #111; }
+
+  /* hover はマウスのときだけ（タッチだとタップ後に色が残る） */
+  @media (hover: hover) {
+    .ctl button:hover { background: #fff; color: #111; }
+    .ctl .beats button:hover { border-color: #111; }
+    .ctl .beats button.on:hover { background: #111; color: #fff; }
+  }
 </style>
 </head>
 <body>
@@ -120,16 +132,25 @@ function App() {
       document.activeElement?.blur();
       s.toggle();
     };
+    // 他アプリから戻ったら消灯防止をかけ直す（離れるとブラウザが自動で外すため）
+    const onVisible = () => {
+      if (s.on && document.visibilityState === 'visible')
+        navigator.wakeLock?.request('screen').then(l => { s.lock = l; }).catch(() => {});
+    };
     addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
 
   const [now, next] = bars;
   return html`
-    <div class="row now">${now.map((x, i) => html`<span class=${i === beat ? 'on' : ''}>${x}</span>`)}</div>
-    <div class="row next">${next.map(x => html`<span>${x}</span>`)}</div>
+    <main class="stage" onClick=${() => s.toggle()}>
+      <div class="row now">${now.map((x, i) => html`<span class=${i === beat ? 'on' : ''}>${x}</span>`)}</div>
+      <div class="row next">${next.map(x => html`<span>${x}</span>`)}</div>
+    </main>
     <div class="ctl">
-      <label><input type="number" min="30" max="300" value=${bpm} onInput=${e => setBpm(+e.target.value || 100)} /> BPM</label>
+      <label><input type="number" inputmode="numeric" min="30" max="300" value=${bpm}
+        onChange=${e => { const v = Math.min(300, Math.max(30, +e.target.value || bpm)); e.target.value = v; setBpm(v); }} /> BPM</label>
       <label><input type="checkbox" checked=${tension}
         onChange=${e => { const v = e.target.checked; setTension(v); setBars([pick(v), pick(v)]); }} /> テンション</label>
       <div class="beats">${beats.map((on, i) => html`
